@@ -5,7 +5,7 @@
   <Import Project="Directory.Build.local.props" Condition="Exists('Directory.Build.local.props')" />
 
   <PropertyGroup>
-    <GameDir Condition="'$(GameDir)' == ''">D:/EFTdev/Client.1.2.0.0.47965</GameDir>
+    <GameDir Condition="'$(GameDir)' == ''">E:/BaiduNetdiskDownload/Client.1.3.5.1.48982</GameDir>
     <BepInExDir>$(GameDir)/BepInEx</BepInExDir>
     <BepInExCore Condition="'$(BepInExCore)' == ''">$(BepInExDir)/core</BepInExCore>
     <InteropDir Condition="'$(InteropDir)' == ''">$(BepInExDir)/interop</InteropDir>
@@ -38,7 +38,7 @@
       CandidateAssemblyFiles，而 {CandidateAssemblyFiles} 排在 AssemblySearchPaths 首位——
       于是 HintPath 指向的 interop 引用会被这些空方法体的桩顶掉，编译能过但语义全错。
     -->
-    <DefaultItemExcludes>$(DefaultItemExcludes);ref/**;.buildrefs/**;artifacts/**;ReleaseAssets/**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);ref/**;.buildrefs/**;artifacts/**;ReleaseAssets/**;ports/**;buildtest/**;obj/**;bin/**</DefaultItemExcludes>
   </PropertyGroup>
 
 </Project>

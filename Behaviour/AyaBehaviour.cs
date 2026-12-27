@@ -4,7 +4,9 @@ using AyaHitmarker.Assets;
 using AyaHitmarker.Audio;
 using AyaHitmarker.Game;
 using AyaHitmarker.Ui;
+#if !SPT_MONO
 using BepInEx.Unity.IL2CPP.Utils.Collections;
+#endif
 using UnityEngine;
 
 namespace AyaHitmarker.Behaviour;
@@ -50,7 +52,11 @@ internal sealed class AyaBehaviour : MonoBehaviour
     // 托管侧的包装对象一旦被 GC，原生侧就是 "Handle is not initialized"。
     private Coroutine? _audioCoroutine;
     private System.Collections.IEnumerator? _audioEnumerator;
+#if SPT_MONO
+    private System.Collections.IEnumerator? _audioWrapped;
+#else
     private Il2CppSystem.Collections.IEnumerator? _audioWrapped;
+#endif
 
     private bool _initialized;
     private string _lastFontName = string.Empty;
@@ -66,7 +72,6 @@ internal sealed class AyaBehaviour : MonoBehaviour
     private void Update()
     {
         EnsureInitialized();
-
         // 整帧兜底：任何一处异常都不该让 Unity 每帧刷一整页堆栈（限流到 5 秒一次）
         try
         {
@@ -224,6 +229,7 @@ internal sealed class AyaBehaviour : MonoBehaviour
             GameEvents.RaidEnded -= OnRaidEnded;
         });
         Cleanup("presets", () => Plugin.Cfg.StylePreset.SettingChanged -= OnPresetSelected);
+        Cleanup("audio-reset-watcher", _audioResets.Unsubscribe);
         Cleanup("audio-load", StopAudioLoad);
         Cleanup("audio-host", () => _sound.Shutdown());
         Cleanup("audio-bank", () => AudioBank.Invalidate(resetRetries: true));
@@ -282,6 +288,7 @@ internal sealed class AyaBehaviour : MonoBehaviour
         _lastGlowFingerprint = GlowFingerprint();
 
         Step("audio", () => StartAudioLoad());
+        Step("audio-reset-watcher", _audioResets.Subscribe);
         Step("presets", () => Plugin.Cfg.StylePreset.SettingChanged += OnPresetSelected);
 
         var hit = Plugin.Cfg.TestHitKey.Value;
@@ -414,10 +421,12 @@ internal sealed class AyaBehaviour : MonoBehaviour
             switch (command.ToLowerInvariant())
             {
                 case "reload": StartAudioLoad(invalidate: true); break;
-                case "hit": _sound.PlayHit(false); break;
-                case "head": _sound.PlayHit(true); break;
-                case "kill": _sound.PlayKill(false); break;
-                case "killhead": _sound.PlayKill(true); break;
+                case "reset": Plugin.Logger.LogInfo($"[harness] AudioSettings.Reset={AudioSettings.Reset(AudioSettings.GetConfiguration())}"); break;
+                case "hit": _sound.DebugPlay(SoundKind.Hit); break;
+                case "head": _sound.DebugPlay(SoundKind.HitHeadshot); break;
+                case "kill": _sound.DebugPlay(SoundKind.Kill); break;
+                case "killhead": _sound.DebugPlay(SoundKind.KillHeadshot); break;
+                case "selftest": _sound.DebugSelfTest(); break;
                 case "status": break;
                 case "metricsbegin": AudioBank.Metrics.BeginRaid(); break;
                 case "metricsend":
@@ -581,17 +590,21 @@ internal sealed class AyaBehaviour : MonoBehaviour
         }
     }
 
-    private void StartAudioLoad(bool invalidate = false)
+    private void StartAudioLoad(bool invalidate = false, bool keepPcm = false)
     {
         try
         {
             StopAudioLoad();
-            if (invalidate) AudioBank.Invalidate(resetRetries: true);
+            if (invalidate) AudioBank.Invalidate(resetRetries: true, keepPcm: keepPcm);
             AudioBank.ConsumeReloadRequest();
 
             // WrapToIl2Cpp 把托管迭代器桥到 Unity 协程；解码在 Unity 侧异步完成，主线程不阻塞。
             _audioEnumerator = AudioBank.LoadAll();
+#if SPT_MONO
+            _audioWrapped = _audioEnumerator;
+#else
             _audioWrapped = _audioEnumerator.WrapToIl2Cpp();
+#endif
             _audioCoroutine = StartCoroutine(_audioWrapped);
         }
         catch (Exception ex)
@@ -899,8 +912,20 @@ internal sealed class AyaBehaviour : MonoBehaviour
     /// </summary>
     private float _nextAudioHealthCheck;
 
+    private readonly AudioResetWatcher _audioResets = new();
+
     private void HandleAudioReloadRequest()
     {
+        // 引擎重置必须主动重建，不能等健康检查：它只看元数据，看不出 PCM 被清空。
+        int resets = _audioResets.TakeResets();
+        if (resets > 0)
+        {
+            Plugin.Logger.LogInfo($"[audio] 音频引擎已重置（{resets} 次），重建音效");
+            _sound.Shutdown();
+            StartAudioLoad(invalidate: true, keepPcm: true);
+            return;
+        }
+
         // 场景切换也可能发生在 dispatcher 创建之后。提前发现假 null / 零采样空壳，
         // 不必等第一次命中失败才重载；仍由这里在主线程启动协程。
         float now = Time.unscaledTime;

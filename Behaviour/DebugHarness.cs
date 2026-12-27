@@ -28,6 +28,7 @@ namespace AyaHitmarker.Behaviour;
 /// scale 0.1              # 自动时钟慢放
 /// wait 2.5               # 真实时间等 2.5 秒
 /// audio reload           # 中断并重载音效（复现进图/改路径时的协程中断）
+/// audio reset            # 重置音频引擎（等同游戏的 ResetAudioBuffer / 切换输出设备），验证音效重建
 /// audio unload           # 卸载音频数据，验证非 null 音效的恢复
 /// audio cleanup          # 触发 Unity 未使用资源清理与托管 GC
 /// audio status           # 输出加载状态
@@ -129,7 +130,8 @@ internal sealed class DebugHarness
     {
         _hooks = hooks;
         _shotDir = shotDir;
-        _bootMarker = Path.Combine(shotDir, $".booted-{Environment.ProcessId}");
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        _bootMarker = Path.Combine(shotDir, $".booted-{process.Id}");
         foreach (string raw in lines)
         {
             string line = raw.Trim();

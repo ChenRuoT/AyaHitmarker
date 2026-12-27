@@ -19,7 +19,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$Script,
     [Parameter(Mandatory = $true)][string]$ShotsDir,
-    [string]$GameDir = 'D:\EFTdev\Client.1.2.0.0.47965',
+    [string]$GameDir = 'E:\BaiduNetdiskDownload\Client.1.3.5.1.48982',
     [int]$TimeoutSec = 420
 )
 

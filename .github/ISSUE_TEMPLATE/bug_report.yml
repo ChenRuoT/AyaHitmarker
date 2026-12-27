@@ -8,7 +8,7 @@ body:
       value: |
         感谢反馈。**先看一眼 [README 的常见问题](https://github.com/ChenRuoT/AyaHitmarker#常见问题)**，
         再确认下面几点：
-        - 下载的是 Release 里的 **AyaHitmarker-v版本号-EFT-1.2.0.0.zip**，不是 GitHub 的 Source code；
+        - 下载的是 Release 里的 **AyaHitmarker-v版本号-EFT-1.3.5.1.zip**，不是 GitHub 的 Source code；
         - `AyaHitmarker.dll` 位于 `BepInEx/plugins/AyaHitmarker/`，没有多套一层版本名目录。
 
   - type: input
@@ -24,8 +24,8 @@ body:
     id: game-version
     attributes:
       label: 游戏 / SPT 版本
-      description: EFT build 号与 SPT 版本。插件只在 EFT 1.2.0.0（build 47965）+ SPTushonka 5.x 上验证过。
-      placeholder: 例如 EFT 1.2.0.0 build 47965 / SPTushonka 5.x
+      description: EFT build 号与 SPT 版本。插件只在 EFT 1.3.5.1（build 48982）与 1.3.0.1（build 48558）+ SPTushonka 5.x 上验证过。
+      placeholder: 例如 EFT 1.3.5.1 build 48982 / SPTushonka 5.x
     validations:
       required: true
 

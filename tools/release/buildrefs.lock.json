@@ -1,7 +1,7 @@
 {
-  "archive": "eft-47965-buildrefs.zip",
-  "gameBuild": 47965,
-  "commit": "4071d4bfc8306c7728833c6c4f95e1b2baeeb549",
+  "archive": "eft-48558-buildrefs.zip",
+  "gameBuild": 48558,
+  "commit": "fd521f081579161a006dc7ec631c9dbdee212b32",
   "repository": "ChenRuoT/AyaHitmarker-BuildRefs",
-  "sha256": "618c306551d465f8c3ee172c9d6fb33b1ab07b099e29b677e96385e23a3f0f2e"
+  "sha256": "e27b9b649bb7c00a10ce7df52379241015c1c91954d9877b03b0e3f7d2c6b4b9"
 }

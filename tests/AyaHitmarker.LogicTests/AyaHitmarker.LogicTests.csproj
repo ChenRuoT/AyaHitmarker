@@ -14,6 +14,7 @@
     新增可测文件时把它加到这里，并保持它不引用 Unity/EFT（见 AGENTS.md §2）。
   -->
   <ItemGroup>
+    <Compile Include="../../Game/Numeric.cs" Link="Game/Numeric.cs" />
     <Compile Include="../../Game/DiagClock.cs" Link="Game/DiagClock.cs" />
     <Compile Include="../../Game/KillExperience.cs" Link="Game/KillExperience.cs" />
     <Compile Include="../../Game/AudioMetrics.cs" Link="Game/AudioMetrics.cs" />
@@ -36,6 +37,7 @@
     <Compile Include="../../Ui/GlitchMath.cs" Link="Ui/GlitchMath.cs" />
     <Compile Include="../../Ui/HitDirectionMath.cs" Link="Ui/HitDirectionMath.cs" />
     <Compile Include="../../Assets/AudioClipHealth.cs" Link="Assets/AudioClipHealth.cs" />
+    <Compile Include="../../Assets/WavDecoder.cs" Link="Assets/WavDecoder.cs" />
     <Compile Include="../../Assets/IconShapes.cs" Link="Assets/IconShapes.cs" />
   </ItemGroup>
 

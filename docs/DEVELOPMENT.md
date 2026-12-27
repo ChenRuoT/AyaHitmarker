@@ -25,7 +25,7 @@
 ```powershell
 cd D:\EFTdev\dev\AyaHitmarker
 dotnet build                                   # 0 warning / 0 error，通过后自动部署
-dotnet run --project tests/AyaHitmarker.LogicTests   # 离线逻辑测试（1239 项）
+dotnet run --project tests/AyaHitmarker.LogicTests   # 离线逻辑测试（1268 项）
 dotnet run --project tests/AyaHitmarker.LogicTests -- --render-icons D:\icons   # 把程序化图标渲染成 PNG 肉眼看
 dotnet run --project tests/AyaHitmarker.LogicTests -- --render-hitdir D:\hitdir # 受击方向点阵的离线预览
 ```
@@ -36,15 +36,21 @@ dotnet run --project tests/AyaHitmarker.LogicTests -- --render-hitdir D:\hitdir 
 
 ---
 
+### SPT 4.1.6 / Mono 实验性移植（2026-11-07）
+
+实验性独立目标在本机 `ports/spt416/`（未入库、未公开发布），用 `net472` / BepInEx 5 编译；根工程为 48982 / IL2CPP。
+主线与兼容层各1239项逻辑测试通过；
+40743客户端主菜单加载及单杀、双杀、护甲提示截图验证通过，真实战局及音效听感尚待实测。
+
 ## 1. 环境
 
 | 项 | 实测值 |
 |---|---|
-| 游戏 | `D:\EFTdev\Client.1.2.0.0.47965` |
-| 脚本后端 | IL2CPP（`GameAssembly.dll` 105 MB + v31.1 metadata 27 MB） |
-| BepInEx | `6.0.0-be.4`（IL2CPP 分支，Unity Doorstop `winhttp.dll`） |
+| 游戏 | `E:\BaiduNetdiskDownload\Client.1.3.5.1.48982`（兼容 `Client.1.3.0.1.48558`） |
+| 脚本后端 | IL2CPP（`GameAssembly.dll` ~124 MB，Unity 6000.5.7f1 / metadata v107） |
+| BepInEx | `6.0.0-be.65`（IL2CPP 分支，Unity Doorstop `winhttp.dll`） |
 | 托管运行时 | CoreCLR **10.0.12** → 插件 TFM 必须 **`net10.0`** |
-| Unity | 2022.3.43f2 |
+| Unity | 6000.5.7f1 |
 | 本机 SDK | `dotnet 10.0.400` |
 | 补丁框架 | `SPTushonka.Reflection` 的 `ModulePatch`（`BepInEx/plugins/sptushonka/`） |
 | UI | uGUI + TextMeshPro |
@@ -58,7 +64,7 @@ dotnet build
 
 构建通过后自动把 `AyaHitmarker.dll` 拷到 `BepInEx\plugins\AyaHitmarker\`。
 
-- 游戏路径默认 `D:/EFTdev/Client.1.2.0.0.47965`，在 `Directory.Build.props` 的 `GameDir`。
+- 游戏路径默认 `E:/BaiduNetdiskDownload/Client.1.3.5.1.48982`，在 `Directory.Build.props` 的 `GameDir`。
 - 覆盖方式：`Directory.Build.local.props`（已 gitignore）或 `dotnet build -p:GameDir="E:/OtherEFT"`。
 - 只编译不部署：`dotnet build -p:DeployToGame=false`。
 
@@ -66,7 +72,7 @@ dotnet build
 
 ```powershell
 dotnet run --project tests/AyaHitmarker.LogicTests
-# ALL PASS (1239 checks) → 退出码 0；有失败逐条打印 expected/actual → 退出码 1
+# ALL PASS (1268 checks) → 退出码 0；有失败逐条打印 expected/actual → 退出码 1
 ```
 
 测的是**可判定的行为契约**：哪次击杀该出哪条缎带、击杀经验怎么加、连杀进度到哪一档、卡片行序与间距、
@@ -341,15 +347,67 @@ Patch a method with its own body instead
 
 <a id="audio"></a>
 
-## 8. ⚠️ 音效为什么这么难：三个坑，且第一个判断错了两次
+## 8. ⚠️ 音效为什么这么难
 
-排查花了五轮。按**结论可信度**排序：
+### 8.1 现在（0.7.2，EFT 1.3.5.1 / Unity 6000.5.7f1）
+
+**1.3.5.1 的 IL2CPP 构建把 `UnityEngine.UnityWebRequestAudioModule` 整个裁掉了。**
+Cpp2IL 读新 `GameAssembly.dll` 只有 157 个程序集，其中没有这个模块；`BepInEx/interop` 里虽然有同名 DLL，
+但 `DownloadHandlerAudioClip` 在原生侧不存在，构造它会在 `.cctor` 抛
+`ICall with signature UnityEngine.Networking.DownloadHandlerAudioClip::Create_Injected was not resolved`。
+所以**不能再走 `UnityWebRequestMultimedia.GetAudioClip`**。
+
+新路径（`Assets/AudioBank.cs`）：
+
+```
+后台线程：
+  File → libsndfile_x64.dll（OGG/MP3/FLAC/WAV）→ float[] PCM
+        └ 没有 DLL 时 WAV 走 Assets/WavDecoder.cs（纯 C#）
+主线程：
+  AudioClip.Create(name, frames, channels, frequency, stream:false)
+  → new Il2CppStructArray<float>(len) + 逐元素写入
+  → clip.SetData(native, 0)
+  → clip.GetData(native, 0) 回读 clipPeak，必须 > 0
+  → HideAndDontSave，进缓存
+```
+
+**必须用 `Il2CppStructArray<float>`，不能直接把 `float[]` 传给 `SetData`/`GetData`。**
+interop 的 `float[]` → `Il2CppStructArray<float>` 隐式转换在返回 `true` 的同时**不拷贝 PCM**：
+`SetData` 返回 true、`GetData` 返回 true，但读回来的 `peak` 是 0；实机自检里
+`float[]` 峰值 0 / 显式 native 峰值 0.2，加载日志里 `clipPeak` 与 `dataPeak` 完全一致。
+这是 0.7.2 之前「加载成功、`isPlaying=True`、但没有声音」的真正原因。
+
+**`AudioSource.GetOutputData` / `AudioListener.GetOutputData` 在当前客户端不能作为出声证据**：
+`source.timeSamples` 在推进、`isPlaying=True` 时它们仍返回全 0（主菜单实测；可能是音频设备/采集路径限制）。
+判断「数据真的进了 clip」用 `clipPeak`；判断「播放请求真的在跑」用 `timeSamples` / `isPlaying`；最终听感仍需人耳。
+
+音频文件位置不变：`BepInEx/plugins/AyaHitmarker/Sounds/`，扩展名 `.ogg/.wav/.mp3`（libsndfile 还支持 `.flac`）。
+`Native/libsndfile_x64.dll` 随包发布（LGPL 2.1，许可文本见 `Native/libsndfile-COPYING.txt`）；
+缺失时只有 WAV 可用，OGG/MP3 会在日志里明确告警。**每个 raid 开始仍重载**，场景切换销毁 clip 的旧问题依旧适用。
+
+### 8.1.1 音频引擎重置（2026-12-27，反编译 1.3.5.1 interop 得出）
+
+播放 API 本身没有更替：`PlayOneShot` / `AudioClip.Create` / `SetData` / `GetData` 仍是原生实现，签名不变。变的是引擎生命周期：
+
+- 新增 `Audio.AudioEngineResetService`（监听 `AudioSettings.OnAudioConfigurationChanged`）、`AudioEngineResetEvent`、
+  `IAudioEngineResetListener`，`BetterSource` / `BetterAudio` / `GUISounds` 都接了恢复逻辑；1.2 的 dump 里没有这一套。
+- `EFT.AudioUtils.ResetAudioBuffer` 会重置引擎，调用者（xref 缓存）：`CommonClientApplication.Awake`、`NetworkGame` 的一段异步流程、
+  `TarkovApplication.ComebackToMainMenu`、`MetaXRPluginErrorChecker.ProcessFallback`（Meta XR 出错后的恢复，战局中途可能发生）。
+  玩家插拔耳机 / 切换默认输出设备同样触发。
+
+`Audio/AudioResetWatcher.cs` 监听同一个 Unity 事件（只置位），主线程用缓存的 PCM 重建 clip 与声源，不再读盘。
+声源 `priority = 0`：同时发声超过引擎上限时，Unity 先静音低优先级声源，默认 128 与普通声源同级。
+复现：`tools/verify/audio-reset.txt`。2026-12-27 主菜单实测：`AudioSettings.Reset` 后四个 clip 全部变成 `samples=0`，约 0.1s 内重建完成并恢复播放。
+**未覆盖**：完整战局、战局中途切换输出设备。
+
+### 8.2 旧版（≤0.7.1）的坑（历史，仍可用于排障）
 
 | # | 事实 | 证据 | 修法 |
 |---|---|---|---|
 | 1 | **主菜单场景里创建的 AudioClip 会随场景切换被销毁** | 加载日志说 `ok`，进 raid 后 `clip 不可用 [Hit=missing ... destroyed ...]`；播放失败触发兜底重载**在 raid 内**重建后立刻正常 | **每个 raid 开始时清掉重载**（`OnRaidStarted`） |
 | 2 | **`UnityWebRequest.Dispose()` 会连 handler 的 clip 一起销毁** | 更早一版 `finally { request.Dispose(); }` → 加载正常、播放时假 null | 不 dispose；请求逐槽持有（`_keepAliveRequests`） |
 | 3 | **`bypassEffects` 会绕过 AudioListener 效果链** | Unity 文档；而本版本 EFT 用 Meta XR Audio 靠那条链出声 | 去掉，退回旧项目那三行配置 |
+
 
 ### 被证伪的两个判断（留着别再走一遍）
 
@@ -359,7 +417,8 @@ Patch a method with its own body instead
 **实测无效**：`readOk=True` 但 `peak` 始终是 `0`，改 `compressed` 也不变。
 
 结论：**不要试图克隆。** 直接用 handler 给的那个 clip（旧 Mono 项目就是这么做的），
-代价是必须一直持有 `UnityWebRequest`。`GetData` 的峰值现在只作为诊断信息保留。
+代价是必须一直持有 `UnityWebRequest`。这条结论只适用于**下载来的 clip**；
+0.7.2 用 `AudioClip.Create` 创建的 clip，显式 `Il2CppStructArray<float>` 可以正常 `GetData`（见 §8.1）。
 
 **（b）「2D 一定行」没有在本版本验证过。** 唯一确认能出声的配置是
 `空间模式 = FollowCamera3D`。2D 那几次尝试都撞在"clip 已死"上，所以无法判断 2D 本身行不行。
@@ -368,19 +427,7 @@ Patch a method with its own body instead
 **0.5.2 起默认改成 `FollowCamera3D`**（`SoundPlayer.Tick` 每帧把声源挪到 `Camera.main`），配置版本 2 → 3：升级时只把仍等于 `Flat2D` 的重置成新默认。
 想试 2D 的人自己切回去，没声音就改回来。
 
-现在的加载流程（`Assets/AudioBank.cs`）：
-
-```
-GetAudioClip(url, type) → handler.compressed=false / streamAudio=false（保险，非必需）
-  → SendWebRequest / 轮询 isDone
-  → GetContent(request)              // 直接用它的 clip
-  → 量一次 GetData 峰值（仅诊断，实测恒 0）
-  → 持有 request 保活（_keepAliveRequests）
-每个 raid 开始 → Invalidate() + 重新加载
-```
-
-日志会打 `dataPeak` / `readOk`。**这两个值哪怕看着不对也不影响出声** ——
-它们只是诊断；能出声靠的是"用 handler 的 clip + 持有请求 + 进图重载"。
+旧版的 `GetAudioClip` 流程已在 0.7.2 删除，现在的加载流程见 §8.1。
 
 ### 加载中断后永久失声（2026-10-12）
 
@@ -819,6 +866,7 @@ dotnet build                       # 收尾：必须先退出游戏。恢复 plu
 
 | 版本 | 内容 |
 |---|---|
+| 0.7.2 | **修 1.3.5.1 音效全部加载失败**：Unity 6000.5.7f1 裁掉了 `UnityEngine.UnityWebRequestAudioModule`，`DownloadHandlerAudioClip::Create_Injected` 在原生侧不存在。改为后台 libsndfile 解码（随包 `Native/libsndfile_x64.dll`，WAV 有纯 C# 兜底）+ 主线程 `AudioClip.Create`；**必须显式 `Il2CppStructArray<float>` 调 `SetData`/`GetData`**，`float[]` 隐式转换会返回 true 但不拷贝 PCM（0.7.1 及以前“加载正常但无声”的根因）。加载后回读 `clipPeak` 校验，四槽 `dataPeak=clipPeak` 实机通过；1.3.0.1 回归通过。**音频引擎重置后用缓存 PCM 重建音效**（§8.1.1）。新增 WAV 解码离线测试，1268 项全过。见 [版本说明](releases/0.7.2.md)。 |
 | 0.7.1 | 按游戏规则计算击杀经验（后端配置 / 模板输入 / 整局 ×1；缺失时隐藏）；日志行尾单调时间戳；每局静音播放与音效恢复耗时；辉光适用范围和受击说明修正；新增实战清单。离线测试与构建证据见 [版本说明](releases/0.7.1.md)，三局真实战局经验对账 120 / 55 / 499，差值均为 0，用户确认实战听感正常；Flat2D 和特殊减益保留边界。 |
 | 0.7.0 | **预设**（12 套：战地 6 默认 / 经典 / 极简 / 高对比·色盲友好 / 旧项目 8 套配色；先复位再写入 + 自动备份 cfg，纯逻辑数据 + 静态校验）；**高对比色盲配色**（Okabe–Ito + 色觉缺陷模拟的离线对比度断言，7 个写死的卡片颜色抽成配置键，默认外观与 0.6.1 逐像素一致）；**英文界面**（屏幕文字 + 设置面板名称 / 说明 / 分类，`语言 = 自动 / 中文 / English`，约 70 条屏幕文案 + 206 条面板文案，离线测试对账）；**昵称音译**（西里尔 → 拉丁，仅显示）；**战局小结**（回到主菜单后显示本局统计，状态机纯逻辑 + 主菜单实机验证）；**修命中级爆头**（子弹命中的爆头判定 0.6.1 及以前从未生效：`DamageInfo.BodyPartColliderType` 对子弹恒为 `None`，改读 `HittedBallisticCollider`；真实战局 98 条命中全部读到部位、6 条头部命中判出爆头；颈部游戏归胸部，后备规则同步）。新增 cfg 键 16 个（`语言` / `套用预设` / `昵称音译` / 7 个卡片颜色 / 6 个战局小结），**没有改任何已有键的默认值，配置版本仍为 3**。离线测试 701 → 1185 项。DebugHarness 新增 `lang` / `summary` / `preset` 指令与 `0.7-*.txt` 验收脚本。 |
 | 0.6.1 | **修护甲命中几乎不可见**：一发击穿护甲的子弹会产生「板阶段 + 身体」两个事件，0.6.0 的 `body == 0` 判据只抓到前半段、并被后半段当帧覆盖；真正被挡下的子弹（带少量钝伤）反而漏掉。新增 `PlateStageMerger` 合并两个事件并判「挡下 / 击穿」（判据与 40 条实机事件见 §0.6.1 护甲判据）；挡下 = 蓝色辉光，击穿 = 普通标记；护甲耐久伤害数字另起一行画在身体伤害上方（两种排布）。顺带修了一发穿甲子弹触发两次命中标记 / 音效 / 数字，以及助攻伤害把护甲耐久算进去。`[hit]` 日志补 `raw` / `penetrated` / `blunt` / `blockedBy` / `deflectedBy`。离线测试 616 → 701 项；一局真实战局复查（击穿合并 / 软甲单事件击穿判定与日志一致，`droppedHits=0`）。尚未在真实战局遇到「被挡下」的命中，该分支由离线测试 + 测试快捷键覆盖。 |

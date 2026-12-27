@@ -44,7 +44,11 @@ internal static class GameEvents
     private static float _nextPollTime;
 
     // 必须持有强引用，否则委托被 GC 回收后 IL2CPP 侧就是悬空指针。
+#if SPT_MONO
+    private static readonly GlobalEventDispatcher.GDelegate25 OnBeingHitCb = OnGlobalBeingHit;
+#else
     private static readonly Action<DamageInfo, Player> OnBeingHitCb = OnGlobalBeingHit;
+#endif
     private static readonly Action<Player, IPlayer, DamageInfo, EBodyPart> OnPlayerDeadCb = OnPlayerDead;
 
     internal static bool DispatcherPresent => _lastDispatcher != IntPtr.Zero;
@@ -121,7 +125,11 @@ internal static class GameEvents
         if (dispatcher != null)
         {
             // 实例变了（正常情况）或新的一局（兜底）都重绑一次。
+#if SPT_MONO
+            if (!ReferenceEquals(dispatcher, _subscribedDispatcher) || raidStarted)
+#else
             if (dispatcher.Pointer != _lastDispatcher || raidStarted)
+#endif
                 BindOnBeingHit(dispatcher, raidStarted ? "raid started" : "dispatcher changed");
         }
         else if (_lastDispatcher != IntPtr.Zero)
@@ -183,7 +191,11 @@ internal static class GameEvents
 
             _subscribedDispatcher = dispatcher;
             dispatcher.OnBeingHit += OnBeingHitCb;
+#if SPT_MONO
+            _lastDispatcher = new IntPtr(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(dispatcher));
+#else
             _lastDispatcher = dispatcher.Pointer;
+#endif
             Plugin.Logger.LogInfo($"[events] OnBeingHit 已绑定（{reason}，dispatcher=0x{_lastDispatcher.ToInt64():X}，inRaid={_inRaid}）");
         }
         catch (Exception ex)
@@ -304,7 +316,11 @@ internal static class GameEvents
 
         try
         {
+#if SPT_MONO
+            var part = info.HittedBallisticCollider as BodyPartCollider;
+#else
             var part = info.HittedBallisticCollider?.TryCast<BodyPartCollider>();
+#endif
             if (part != null)
             {
                 bodyPart = (int)part.BodyPartType;
@@ -494,7 +510,11 @@ internal static class GameEvents
     private static EDamageType SafeDamageType(DamageInfo? info)
     {
         if (info == null) return EDamageType.Undefined;
+#if SPT_MONO
+        try { return info.Value.DamageType; }
+#else
         try { return info.DamageType; }
+#endif
         catch { return EDamageType.Undefined; }
     }
 

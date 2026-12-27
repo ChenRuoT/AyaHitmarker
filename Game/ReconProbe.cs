@@ -182,7 +182,11 @@ internal static class ReconProbe
     {
         try
         {
+#if SPT_MONO
+            var args = new object[1];
+#else
             var args = new Il2CppSystem.Object[1];
+#endif
             args[0] = tag; // string -> Il2CppSystem.Object 的隐式转换
             return counters.GetLong(args);
         }

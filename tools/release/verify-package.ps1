@@ -7,7 +7,8 @@ try {
     $prefix = 'BepInEx/plugins/AyaHitmarker/'
     $expected = @('AyaHitmarker.dll', 'LICENSE.txt', 'THIRD-PARTY-NOTICES.md', '安装说明.txt',
         'Icons/hit.png', 'Icons/skull.png', 'Icons/skull_head.png',
-        'Sounds/hit.ogg', 'Sounds/headshot_hit.ogg', 'Sounds/kill.ogg', 'Sounds/headshot_kill.ogg')
+        'Sounds/hit.ogg', 'Sounds/headshot_hit.ogg', 'Sounds/kill.ogg', 'Sounds/headshot_kill.ogg',
+        'Native/libsndfile_x64.dll', 'Native/libsndfile-COPYING.txt')
     foreach ($tier in @(1,5,10,15,20,25,30,35,40,45,50,55,60,65,70,75)) { $expected += "Icons/RankIcons/Rank$tier.png" }
     $files = @($zip.Entries | Where-Object { -not $_.FullName.EndsWith('/') })
     $names = @($files | ForEach-Object { $_.FullName.Replace('\', '/') })

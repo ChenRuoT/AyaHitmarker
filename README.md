@@ -32,16 +32,16 @@
 | 声音 | 命中 / 爆头命中 / 击杀 / 爆头击杀四类音效，支持自定义文件与可选连杀音效 |
 | 外观与语言 | 12 套预设、高对比与色盲友好配色、中英文界面和设置面板、可选昵称音译 |
 
-**0.7.1**：击杀经验改按实际后端规则计算，新增日志时间戳与音效恢复度量。三局经验对账差值均为 0，实战命中与击杀音效听感正常；详见[版本说明](docs/releases/0.7.1.md)。
+**0.7.2**：修复 EFT 1.3.5.1 下所有音效加载失败（Unity 裁掉了 `UnityWebRequestAudioModule`）；改用随包 libsndfile 解码与 `AudioClip.Create`，并修掉 `float[]` 传给 `SetData` 不拷贝 PCM 的无声问题。详见[版本说明](docs/releases/0.7.2.md)。
 
 ## 下载与安装
 
-**适用环境**：SPTushonka 5.x · EFT **1.2.0.0 / build 47965** · BepInEx 6 **IL2CPP / CoreCLR 10**。
+**适用环境**：SPTushonka 5.x · EFT **1.3.5.1 / build 48982**（兼容 1.3.0.1 / build 48558） · BepInEx 6 **IL2CPP / CoreCLR 10**。
 运行时由游戏整合包提供，玩家无需安装 .NET SDK。旧 SPT 4.x / Mono 请使用 [SimpleHitMarker](https://github.com/ChenRuoT/SimpleHitMarker)。
 
-1. 在 [最新 Release](https://github.com/ChenRuoT/AyaHitmarker/releases/latest) 下载 `AyaHitmarker-v版本号-EFT-1.2.0.0.zip`。
+1. 在 [最新 Release](https://github.com/ChenRuoT/AyaHitmarker/releases/latest) 下载 `AyaHitmarker-v版本号-EFT-1.3.5.1.zip`。
 2. 关闭游戏，将 ZIP 内的 **BepInEx** 文件夹解压到 **EscapeFromTarkov.exe 所在目录**，更新时允许覆盖。
-3. 通过 SPT 启动器进入游戏。基础图标、16 个军衔徽章和四类音效已随包提供。
+3. 通过 SPT 启动器进入游戏。基础图标、16 个军衔徽章、四类音效和解码器已随包提供。
 
 > GitHub 的 **Source code** 是源码。安装请下载带版本号的 ZIP。
 
@@ -55,6 +55,7 @@
    ├─ AyaHitmarker.dll
    ├─ Icons/
    ├─ Sounds/
+   ├─ Native/libsndfile_x64.dll
    └─ 安装说明.txt
 ```
 
@@ -144,7 +145,7 @@ dotnet build -p:DeployToGame=false
 dotnet run --project tests/AyaHitmarker.LogicTests
 ```
 
-1239 项离线检查覆盖纯逻辑契约；渲染、动画、音效与设置面板仍需游戏验证。
+1268 项离线检查覆盖纯逻辑契约；渲染、动画、音效与设置面板仍需游戏验证。
 
 | 文档 | 内容 |
 |---|---|

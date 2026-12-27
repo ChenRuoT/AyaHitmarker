@@ -4,7 +4,7 @@
     <AssemblyName>AyaHitmarker</AssemblyName>
     <RootNamespace>AyaHitmarker</RootNamespace>
     <Product>AyaHitmarker</Product>
-    <Description>Hit / kill feedback overlay for SPTushonka (EFT 1.2.0.0 / IL2CPP).</Description>
+    <Description>Hit / kill feedback overlay for SPTushonka (EFT 1.3.5.1 / 1.3.0.1, IL2CPP).</Description>
   </PropertyGroup>
 
   <!-- ref/ 是 Il2CppDumper 产物所在地，必须从所有默认 Item 类型里剔除。
@@ -27,6 +27,15 @@
     <None Remove="tests/**" />
     <Content Remove="tests/**" />
     <EmbeddedResource Remove="tests/**" />
+  </ItemGroup>
+
+  <!-- Native/ 放随插件发布的原生解码器（libsndfile_x64.dll）。
+       它不是托管程序集，但仍要从默认 Item 里剔除，避免被 ResolveAssemblyReference 当候选程序集。 -->
+  <ItemGroup>
+    <NativeAsset Include="$(MSBuildThisFileDirectory)Native/**/*" />
+    <None Remove="Native/**" />
+    <Content Remove="Native/**" />
+    <EmbeddedResource Remove="Native/**" />
   </ItemGroup>
 
   <!-- ===== BepInEx 6 运行时（core/），全部 Private=false，不要拷进插件目录 ===== -->
@@ -97,6 +106,9 @@
     <Delete Files="$(HotReloadDeployDir)/$(TargetName).dll;$(HotReloadDeployDir)/$(TargetName).pdb" />
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(PluginDeployDir)" />
     <Copy SourceFiles="$(TargetDir)$(TargetName).pdb" DestinationFolder="$(PluginDeployDir)" Condition="Exists('$(TargetDir)$(TargetName).pdb')" />
+    <!-- 原生解码器跟插件 DLL 放在同一目录的 Native/ 下（AudioFileDecoder 会到这里找）。 -->
+    <MakeDir Directories="$(PluginDeployDir)/Native" />
+    <Copy SourceFiles="@(NativeAsset)" DestinationFiles="@(NativeAsset->'$(PluginDeployDir)/Native/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
     <Message Importance="high" Text="[AyaHitmarker] deployed -> $(PluginDeployDir)（scripts/ 热重载副本已撤回）" />
   </Target>
 
@@ -123,6 +135,8 @@
     <Copy SourceFiles="@(HotReloadAsset)" DestinationFiles="@(HotReloadAsset->'$(HotReloadDeployDir)/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(HotReloadDeployDir)" />
     <Copy SourceFiles="$(TargetDir)$(TargetName).pdb" DestinationFolder="$(HotReloadDeployDir)" Condition="Exists('$(TargetDir)$(TargetName).pdb')" />
+    <MakeDir Directories="$(HotReloadDeployDir)/Native" />
+    <Copy SourceFiles="@(NativeAsset)" DestinationFiles="@(NativeAsset->'$(HotReloadDeployDir)/Native/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
     <Message Importance="high" Text="[AyaHitmarker] hot-reload deploy -> $(HotReloadDeployDir)（plugins/ 副本已禁用）" />
   </Target>
 

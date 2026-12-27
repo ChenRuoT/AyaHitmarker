@@ -1,9 +1,10 @@
 using System;
 using System.Collections;
 using System.IO;
+using System.Threading.Tasks;
 using AyaHitmarker.Game;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
-using UnityEngine.Networking;
 
 namespace AyaHitmarker.Assets;
 
@@ -21,10 +22,21 @@ internal enum SoundKind
 }
 
 /// <summary>
-/// 音效异步解码后直接使用 handler 的 clip，并逐槽持有请求。
-/// GetData 在本环境返回全 0，不能用它克隆或判断是否静音。
-/// clip 用 HideAndDontSave 防止资源清理；播放前和低频健康检查还需验证元数据，
-/// 因为实测 clip 非 null、loadState=Loaded 时也可能已变成零采样空壳。
+/// 音效异步解码：后台线程把 OGG/MP3/WAV 解成 PCM，主线程用
+/// <c>AudioClip.Create</c> + <c>SetData</c> 建 clip。
+///
+/// <para>
+/// 1.3.5.1 起不能再走 <c>UnityWebRequestMultimedia.GetAudioClip</c>：Unity 6000.5.7f1 的
+/// IL2CPP 构建把 <c>UnityEngine.UnityWebRequestAudioModule</c> 裁掉了，构造
+/// <c>DownloadHandlerAudioClip</c> 会抛 <c>ICall ... Create_Injected was not resolved</c>。
+/// 解码交给随插件发布的 libsndfile_x64.dll（WAV 另有纯 C# 兜底），
+/// 播放路径仍然只读缓存，绝不在这里触发 IO。
+/// </para>
+///
+/// <para>
+/// clip 用 HideAndDontSave 防止资源清理；播放前和低频健康检查仍需验证元数据，
+/// 因为场景切换可能把它销毁成 Unity 假 null。
+/// </para>
 /// </summary>
 internal static class AudioBank
 {
@@ -45,8 +57,9 @@ internal static class AudioBank
 
     private const int MaxRetries = 3;
 
-    // 请求拥有 handler/clip。只在槽位替换或整个缓存失效时释放，避免重载累积泄漏。
-    private static readonly UnityWebRequest?[] _keepAliveRequests = new UnityWebRequest?[SlotCount];
+    /// <summary>已解码 PCM（约 3 MB）。音频引擎重置后直接重建 clip，不再读盘解码。</summary>
+    private static readonly DecodedAudio?[] _pcm = new DecodedAudio?[SlotCount];
+    private static readonly string[] _pcmPaths = new string[SlotCount];
 
     private static bool _loading;
 
@@ -67,7 +80,8 @@ internal static class AudioBank
         return false;
     }
 
-    internal static void Invalidate(bool resetRetries = false)
+    /// <param name="keepPcm">true = 只重建 clip（引擎重置）；false = 文件可能换了，重新读盘。</param>
+    internal static void Invalidate(bool resetRetries = false, bool keepPcm = false)
     {
         for (int i = 0; i < SlotCount; i++) ReleaseSlot(i);
 
@@ -77,6 +91,7 @@ internal static class AudioBank
             _clips[i] = null;
             _sources[i] = string.Empty;
             if (resetRetries) _retries[i] = 0;
+            if (!keepPcm) _pcm[i] = null;
         }
     }
 
@@ -189,137 +204,95 @@ internal static class AudioBank
     private static IEnumerator LoadOne(SoundKind kind, string path)
     {
         int i = (int)kind;
-        UnityWebRequest? request = null;
-        bool retained = false;
+
+        var cached = string.Equals(_pcmPaths[i], path, StringComparison.OrdinalIgnoreCase) ? _pcm[i] : null;
+        Task<DecodedAudio>? decodeTask = null;
         try
         {
-
-            var type = AudioTypeFor(path);
-            if (type == AudioType.UNKNOWN)
-            {
-                _state[i] = 2;
-                Plugin.Logger.LogWarning($"[audio] {kind}: 不支持的扩展名 {Path.GetExtension(path)}");
-                yield break;
-            }
-
-            try
-            {
-                request = UnityWebRequestMultimedia.GetAudioClip(new Uri(path).AbsoluteUri, type);
-
-                // 下载后解码，保留请求；不依赖 GetData 取 PCM。
-                try
-                {
-                    var handler = request.downloadHandler;
-                    var audioHandler = handler?.TryCast<DownloadHandlerAudioClip>();
-                    if (audioHandler != null)
-                    {
-                        audioHandler.compressed = false;
-                        audioHandler.streamAudio = false;
-                    }
-                    else
-                    {
-                        Plugin.Logger.LogWarning($"[audio] {kind}: downloadHandler 不是 DownloadHandlerAudioClip（{handler?.GetType().Name ?? "null"}），无法关闭压缩模式");
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Plugin.Logger.LogWarning($"[audio] {kind}: 设置 compressed=false 失败: {ex.Message}");
-                }
-            }
-            catch (Exception ex)
-            {
-                _state[i] = 2;
-                Plugin.Logger.LogError($"[audio] {kind} 创建请求失败: {ex.Message}");
-                yield break;
-            }
-
-            if (request == null)
-            {
-                _state[i] = 2;
-                Plugin.Logger.LogError($"[audio] {kind} 创建请求返回 null");
-                yield break;
-            }
-
-            // 注意：yield return 不能出现在带 catch 的 try 里（CS1626），所以等待循环必须裸在外面。
-            UnityWebRequestAsyncOperation? op = null;
-            try
-            {
-                op = request.SendWebRequest();
-            }
-            catch (Exception ex)
-            {
-                _state[i] = 2;
-                Plugin.Logger.LogError($"[audio] {kind} 发送请求失败: {ex.Message}");
-                yield break;
-            }
-
-            while (op != null && !op.isDone) yield return null;
-
-            try
-            {
-                string? error = request.error;
-                if (!string.IsNullOrEmpty(error))
-                {
-                    _state[i] = 2;
-                    Plugin.Logger.LogError($"[audio] {kind} 加载失败: {error} ({path})");
-                    yield break;
-                }
-
-                var clip = DownloadHandlerAudioClip.GetContent(request);
-                if (clip == null)
-                {
-                    _state[i] = 2;
-                    Plugin.Logger.LogError($"[audio] {kind} 解码结果为空: {path}");
-                    yield break;
-                }
-
-                // 确保数据在内存里（compressed=false 时通常已经是）
-                try
-                {
-                    if (clip.loadState != AudioDataLoadState.Loaded) clip.LoadAudioData();
-                }
-                catch { /* 忽略 */ }
-
-                // handler 给的 clip 没有名字，补一个方便日志辨认
-                try { if (string.IsNullOrEmpty(clip.name)) clip.name = $"AyaHitmarker.{kind}"; } catch { /* ignore */ }
-
-                float peak = MeasurePeak(clip, out bool readOk);
-
-                if (!IsUsable(clip, out string reason))
-                {
-                    _state[i] = 2;
-                    Plugin.Logger.LogWarning($"[audio] {kind} 解码数据不可用: {reason} ({path})");
-                    yield break;
-                }
-
-                // 仅持有托管包装/请求不阻止 Unity 的原生资源清理。
-                // DontUnloadUnusedAsset 包含在 HideAndDontSave 中；仍保留完整性检查兜底。
-                clip.hideFlags = HideFlags.HideAndDontSave;
-                _clips[i] = clip;
-                _keepAliveRequests[i] = request;
-                retained = true;
-                Plugin.Logger.LogInfo(
-                    $"[audio] {kind} <- {Path.GetFileName(path)} " +
-                    $"(len={clip.length:0.###}s samples={clip.samples} ch={clip.channels} freq={clip.frequency} " +
-                    $"loadState={SafeState(clip)} dataPeak={peak:0.####} readOk={readOk} flags={clip.hideFlags}) [持有请求保活]");
-
-                _sources[i] = path;
-                _state[i] = 1;
-                _retries[i] = 0;
-                double? recoveryMs = Metrics.NoteRecovered(i, AudioMetrics.NowMs);
-                if (recoveryMs.HasValue)
-                    Plugin.Logger.LogInfo($"[audio] {kind} 失效重载完成 recoveryMs={recoveryMs.Value:0}");
-            }
-            catch (Exception ex)
-            {
-                _state[i] = 2;
-                Plugin.Logger.LogError($"[audio] {kind} 加载异常: {ex}");
-            }
+            // 纯托管/PInvoke 解码放到线程池；主线程只负责 yield 等待和创建 AudioClip。
+            decodeTask = cached != null
+                ? Task.FromResult(cached)
+                : Task.Run(() => AudioFileDecoder.Decode(path));
         }
-        finally
+        catch (Exception ex)
         {
-            // 已交给缓存的请求必须保活；中断/失败的请求则在这里释放。
-            if (!retained) SafeDispose(request);
+            _state[i] = 2;
+            Plugin.Logger.LogError($"[audio] {kind} 启动解码失败: {ex.Message} ({path})");
+            yield break;
+        }
+
+        // 注意：yield return 不能出现在带 catch 的 try 里（CS1626），所以等待循环必须裸在外面。
+        while (decodeTask != null && !decodeTask.IsCompleted) yield return null;
+
+        DecodedAudio decoded;
+        try
+        {
+            decoded = decodeTask!.GetAwaiter().GetResult();
+        }
+        catch (Exception ex)
+        {
+            _state[i] = 2;
+            Exception inner = ex is AggregateException agg && agg.InnerException != null ? agg.InnerException : ex;
+            Plugin.Logger.LogError($"[audio] {kind} 解码失败: {inner.Message} ({path})");
+            yield break;
+        }
+
+        AudioClip? clip = null;
+        try
+        {
+            int channels = decoded.Channels;
+            int frames = decoded.Samples.Length / channels;
+            if (frames <= 0) throw new AudioDecodeException("解码后采样帧数为 0");
+
+            clip = AudioClip.Create($"AyaHitmarker.{kind}", frames, channels, decoded.Frequency, false);
+            if (clip == null) throw new AudioDecodeException("AudioClip.Create 返回 null");
+
+            // 关键：不能直接传 float[]。interop 的 float[] → Il2CppStructArray<float>
+            // 隐式转换在 SetData/GetData 上不会把数据真正拷进/拷出原生数组：
+            // SetData 返回 true、GetData 返回 true，但读回来的峰值是 0（实机已验证）。
+            // 显式建 Il2CppStructArray 再逐元素写入，GetData 的 peak 才等于原始 PCM。
+            var nativeSamples = new Il2CppStructArray<float>(decoded.Samples.Length);
+            for (int n = 0; n < decoded.Samples.Length; n++) nativeSamples[n] = decoded.Samples[n];
+            if (!clip.SetData(nativeSamples, 0)) throw new AudioDecodeException("AudioClip.SetData 返回 false");
+
+            // 再读回原生数组：SetData 返回 true 不代表真的写进了 clip（float[] 隐式转换就是这种坑）。
+            float clipPeak = MeasureClipPeak(clip, decoded.Samples.Length);
+            if (clipPeak <= 0.0001f)
+                throw new AudioDecodeException($"clip 原生 PCM 峰值为 0（SetData 未写入，解码峰值={decoded.Peak:0.####}）");
+
+            // 创建出来的 clip 通常已经是 Loaded；显式检查一次，失败就让外层重试。
+            try { if (clip.loadState != AudioDataLoadState.Loaded) clip.LoadAudioData(); } catch { /* ignore */ }
+
+            if (!IsUsable(clip, out string reason))
+                throw new AudioDecodeException($"创建后的 clip 数据不可用: {reason}");
+
+            clip.hideFlags = HideFlags.HideAndDontSave;
+            _clips[i] = clip;
+            _sources[i] = path;
+            _pcm[i] = decoded;
+            _pcmPaths[i] = path;
+            _state[i] = 1;
+            _retries[i] = 0;
+
+            float peak = decoded.Peak;
+            Plugin.Logger.LogInfo(
+                $"[audio] {kind} <- {Path.GetFileName(path)} " +
+                $"(len={clip.length:0.###}s samples={clip.samples} ch={clip.channels} freq={clip.frequency} " +
+                $"loadState={SafeState(clip)} dataPeak={peak:0.####} clipPeak={clipPeak:0.####} " +
+                $"format={decoded.Format} decoder={decoded.Decoder} flags={clip.hideFlags})");
+
+            double? recoveryMs = Metrics.NoteRecovered(i, AudioMetrics.NowMs);
+            if (recoveryMs.HasValue)
+                Plugin.Logger.LogInfo($"[audio] {kind} 失效重载完成 recoveryMs={recoveryMs.Value:0}");
+        }
+        catch (Exception ex)
+        {
+            _state[i] = 2;
+            if (clip != null)
+            {
+                try { UnityEngine.Object.Destroy(clip); } catch { /* ignore */ }
+            }
+            Plugin.Logger.LogError($"[audio] {kind} 创建 AudioClip 失败: {ex.Message} ({path})");
         }
     }
 
@@ -353,8 +326,6 @@ internal static class AudioBank
         _clips[i] = null;
         _state[i] = 0;
         _sources[i] = string.Empty;
-        SafeDispose(_keepAliveRequests[i]);
-        _keepAliveRequests[i] = null;
         // HideAndDontSave 需要显式销毁，不能等资源清理回收。
         if (clip != null) UnityEngine.Object.Destroy(clip);
     }
@@ -376,19 +347,13 @@ internal static class AudioBank
         catch { return "?"; }
     }
 
-    private static float MeasurePeak(AudioClip clip, out bool readOk)
+    /// <summary>用 Il2CppStructArray 读回 clip 的原生 PCM 峰值（float[] 重载在 interop 里读不出数据）。</summary>
+    private static float MeasureClipPeak(AudioClip clip, int sampleCount)
     {
-        readOk = false;
         try
         {
-            int samples = clip.samples;
-            int channels = clip.channels;
-            if (samples <= 0 || channels <= 0) return 0f;
-
-            var buffer = new float[samples * channels];
+            var buffer = new Il2CppStructArray<float>(sampleCount);
             if (!clip.GetData(buffer, 0)) return 0f;
-            readOk = true;
-
             float peak = 0f;
             for (int i = 0; i < buffer.Length; i++)
             {
@@ -400,23 +365,6 @@ internal static class AudioBank
         catch
         {
             return 0f;
-        }
-    }
-
-    private static void SafeDispose(UnityWebRequest? request)
-    {
-        if (request == null) return;
-        try { request.Dispose(); } catch { /* ignore */ }
-    }
-
-    private static AudioType AudioTypeFor(string path)
-    {
-        switch (Path.GetExtension(path).ToLowerInvariant())
-        {
-            case ".ogg": return AudioType.OGGVORBIS;
-            case ".wav": return AudioType.WAV;
-            case ".mp3": return AudioType.MPEG;
-            default: return AudioType.UNKNOWN;
         }
     }
 

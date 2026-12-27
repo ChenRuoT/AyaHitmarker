@@ -26,14 +26,20 @@ internal static class DamageMethod
         || Has(t, EDamageType.Btr);
 
     internal static bool IsSniper(EDamageType t)
-        => Has(t, EDamageType.Sniper) || Has(t, EDamageType.SniperBlackDivision);
+        => Has(t, EDamageType.Sniper)
+#if !SPT_MONO
+        || Has(t, EDamageType.SniperBlackDivision)
+#endif
+        ;
 
     /// <summary>方式名（按当前界面语言）。</summary>
     internal static string Describe(EDamageType t)
     {
         if (t == EDamageType.Undefined) return Loc.Pick("未知", "Unknown");
 
+#if !SPT_MONO
         if (Has(t, EDamageType.SniperBlackDivision)) return Loc.Pick("狙击", "Sniper");
+#endif
         if (Has(t, EDamageType.Sniper)) return Loc.Pick("狙击", "Sniper");
         if (Has(t, EDamageType.Melee)) return Loc.Pick("近战", "Melee");
         if (Has(t, EDamageType.Blunt)) return Loc.Pick("钝击", "Blunt");
@@ -43,10 +49,14 @@ internal static class DamageMethod
         if (Has(t, EDamageType.Landmine)) return Loc.Pick("地雷", "Landmine");
         if (Has(t, EDamageType.Artillery)) return Loc.Pick("炮击", "Artillery");
         if (Has(t, EDamageType.Btr)) return "BTR";
+#if !SPT_MONO
         if (Has(t, EDamageType.MachineGunner)) return Loc.Pick("机枪", "Machine Gun");
+#endif
         if (Has(t, EDamageType.Flame)) return Loc.Pick("火焰", "Fire");
         if (Has(t, EDamageType.HotGases)) return Loc.Pick("高温气体", "Hot Gas");
+#if !SPT_MONO
         if (Has(t, EDamageType.TearGas)) return Loc.Pick("催泪瓦斯", "Tear Gas");
+#endif
         if (Has(t, EDamageType.Barbed)) return Loc.Pick("倒刺", "Barbed Wire");
         if (Has(t, EDamageType.Impact)) return Loc.Pick("冲击", "Impact");
         if (Has(t, EDamageType.Bullet)) return Loc.Pick("枪械", "Firearm");

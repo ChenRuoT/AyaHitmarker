@@ -21,11 +21,13 @@ try {
     foreach ($directory in @('Icons', 'Sounds')) {
         Copy-Item -LiteralPath (Join-Path $root "ReleaseAssets/$directory") -Destination $plugin -Recurse
     }
+    # 原生解码器（OGG/MP3/FLAC/WAV）。和 DLL 一起放在 Native/ 子目录。
+    Copy-Item -LiteralPath (Join-Path $root 'Native') -Destination $plugin -Recurse
     foreach ($file in @('LICENSE.txt', 'THIRD-PARTY-NOTICES.md')) {
         Copy-Item -LiteralPath (Join-Path $root $file) -Destination $plugin
     }
     Copy-Item -LiteralPath (Join-Path $root 'docs/INSTALL.txt') -Destination (Join-Path $plugin '安装说明.txt')
-    $zip = Join-Path $out "AyaHitmarker-v$version-EFT-1.2.0.0.zip"
+    $zip = Join-Path $out "AyaHitmarker-v$version-EFT-1.3.5.1.zip"
     Compress-Archive -LiteralPath (Join-Path $stage 'BepInEx') -DestinationPath $zip -Force
     & (Join-Path $PSScriptRoot 'verify-package.ps1') -Archive $zip
     $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()

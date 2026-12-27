@@ -24,7 +24,7 @@ if ($tagRef.Count -gt 0) {
 $notes = Join-Path $PSScriptRoot "../../docs/releases/$version.md"
 if (-not (Test-Path -LiteralPath $notes)) { throw "Missing release notes: $notes" }
 if ($existing.Count -eq 0) {
-    $arguments = @('release','create',$tag,'--repo',$env:GITHUB_REPOSITORY,'--target',$Commit,'--title',"AyaHitmarker $tag — EFT 1.2.0.0 (IL2CPP)",'--notes-file',$notes,'--draft')
+    $arguments = @('release','create',$tag,'--repo',$env:GITHUB_REPOSITORY,'--target',$Commit,'--title',"AyaHitmarker $tag — EFT 1.3.5.1 (IL2CPP)",'--notes-file',$notes,'--draft')
     if ($version.Contains('-')) { $arguments += '--prerelease' }
     & gh @arguments
     if ($LASTEXITCODE -ne 0) { throw 'Create draft release failed' }

@@ -1,6 +1,8 @@
 using System;
 using BepInEx.Configuration;
+#if !SPT_MONO
 using BepInEx.Unity.IL2CPP.Configuration;
+#endif
 using AyaHitmarker.Game;
 using UnityEngine;
 

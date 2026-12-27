@@ -32,7 +32,7 @@ tools/release/buildrefs.lock.json 锁定私有仓库 commit、压缩包名称和
 dotnet run --project tests/AyaHitmarker.LogicTests -c Release -warnaserror
 dotnet build AyaHitmarker.csproj -c Release -p:DeployToGame=false -warnaserror
 pwsh -File tools/release/package.ps1
-pwsh -File tools/release/verify-package.ps1 -Archive artifacts/release/AyaHitmarker-v0.5.0-EFT-1.2.0.0.zip
+pwsh -File tools/release/verify-package.ps1 -Archive artifacts/release/AyaHitmarker-v0.7.2-EFT-1.3.5.1.zip
 ```
 
 默认 GameDir 见 Directory.Build.props，可用 -p:GameDir="E:/OtherEFT" 覆盖。

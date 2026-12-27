@@ -55,12 +55,25 @@ internal sealed class KillExperienceRuntime
         // 不增加 SPT Reflection / Harmony 引用，也不读取或输出认证信息。
         Type? type = null;
         foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+            #if SPT_MONO
+            if (assembly.GetName().Name == "spt-common")
+                type = assembly.GetType("SPT.Common.Http.RequestHandler");
+#else
             if (assembly.GetName().Name == "SPTushonka.Common")
                 type = assembly.GetType("SPTushonka.Common.Http.RequestHandler");
-        var method = type?.GetMethod("GetJsonAsync", BindingFlags.Public | BindingFlags.Static, new[] { typeof(string) });
+#endif
+        var method = type?.GetMethod("GetJsonAsync", BindingFlags.Public | BindingFlags.Static, null, new[] { typeof(string) }, null);
         if (method == null) throw new InvalidOperationException("SPT asynchronous request API unavailable");
-        var fetch = method.CreateDelegate<Func<string, Task<string>>>();
+        var fetch = (Func<string, Task<string>>)method.CreateDelegate(typeof(Func<string, Task<string>>));
+        #if SPT_MONO
+        var request = fetch("/client/globals");
+        if (await Task.WhenAny(request, Task.Delay(15000, cancellation)).ConfigureAwait(false) != request)
+            throw new TimeoutException("SPT globals request timed out");
+        cancellation.ThrowIfCancellationRequested();
+        string json = await request.ConfigureAwait(false);
+#else
         string json = await fetch("/client/globals").WaitAsync(TimeSpan.FromSeconds(15), cancellation).ConfigureAwait(false);
+#endif
         return KillExperience.ParseBackendJson(json);
     }
 

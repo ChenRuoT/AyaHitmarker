@@ -1,0 +1,18 @@
+# 音频引擎重置后音效必须立即恢复；配合系统回环录音确认真的出声（isPlaying 不算证据）。
+waitmenu 120
+wait 5
+audio status
+audio hit
+wait 3
+audio reset
+wait 1
+audio status
+audio hit
+wait 2
+audio head
+wait 2
+audio kill
+wait 3
+audio killhead
+wait 3
+quit

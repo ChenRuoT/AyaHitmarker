@@ -5,5 +5,5 @@ internal static class AudioClipHealth
 {
     internal static bool IsUsable(int samples, int channels, int frequency, float length, bool loaded)
         => loaded && samples > 0 && channels > 0 && frequency > 0
-           && float.IsFinite(length) && length > 0f;
+           && Numeric.IsFinite(length) && length > 0f;
 }

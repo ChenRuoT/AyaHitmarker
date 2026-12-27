@@ -437,7 +437,7 @@ internal static class ConfigPanel
     }
 
     private static bool FiniteNumber(string text) =>
-        float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out float value) && float.IsFinite(value);
+        float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out float value) && Numeric.IsFinite(value);
 
     private static int Byte(float channel) => (int)Math.Round(channel * 255f);
     private static float Channel(string label, float value)

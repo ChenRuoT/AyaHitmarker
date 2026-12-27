@@ -36,6 +36,7 @@ internal static class Program
         GlitchFacts.Run();
         IconShapeFacts.Run();
         AudioClipHealthFacts.Run();
+        WavDecoderFacts.Run();
         ConfigPresentationFacts.Run();
         HitDirectionFacts.Run();
         AssistFacts.Run();

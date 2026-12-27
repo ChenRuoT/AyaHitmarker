@@ -182,8 +182,8 @@ internal sealed class DamageAccumModel
     internal void Add(in DamageAccumHit hit)
     {
         // 非正 / NaN / 无限的伤害按 0 处理（!(x > 0) 顺带挡住 NaN —— NaN > 0 为 false）
-        float damage = hit.Damage > 0f && float.IsFinite(hit.Damage) ? hit.Damage : 0f;
-        float armor = hit.ArmorDamage > 0f && float.IsFinite(hit.ArmorDamage) ? hit.ArmorDamage : 0f;
+        float damage = hit.Damage > 0f && Numeric.IsFinite(hit.Damage) ? hit.Damage : 0f;
+        float armor = hit.ArmorDamage > 0f && Numeric.IsFinite(hit.ArmorDamage) ? hit.ArmorDamage : 0f;
 
         // 空 key 没法归组；两种伤害都没有就没有显示价值
         if (string.IsNullOrEmpty(hit.TargetKey) || (damage <= 0f && armor <= 0f)) return;

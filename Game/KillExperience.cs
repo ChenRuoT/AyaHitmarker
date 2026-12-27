@@ -1,5 +1,9 @@
 using System;
+#if SPT_MONO
+using Newtonsoft.Json.Linq;
+#else
 using System.Text.Json;
+#endif
 
 namespace AyaHitmarker.Game;
 
@@ -13,6 +17,15 @@ internal static class KillExperience
 
     internal static Rules ParseBackendJson(string json)
     {
+#if SPT_MONO
+        var root = JObject.Parse(json);
+        if (root["err"] != null && (int)root["err"]! != 0) throw new FormatException("Backend returned an error");
+        if (root["data"] != null) root = (JObject)root["data"]!;
+        var kill = root["config"]!["exp"]!["kill"]!;
+        int pmc = (int)kill["victimLevelExp"]!, bot = (int)kill["victimBotLevelExp"]!;
+        float pmcHead = (float)kill["pmcHeadShotMult"]!, botHead = (float)kill["botHeadShotMult"]!;
+        var table = (JArray)kill["combo"]!;
+#else
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
         if (root.TryGetProperty("err", out var error) && error.GetInt32() != 0)
@@ -24,16 +37,25 @@ internal static class KillExperience
         float pmcHead = kill.GetProperty("pmcHeadShotMult").GetSingle();
         float botHead = kill.GetProperty("botHeadShotMult").GetSingle();
         var table = kill.GetProperty("combo");
-        if (pmc < 0 || bot < 0 || !float.IsFinite(pmcHead) || !float.IsFinite(botHead) || pmcHead < 0 || botHead < 0 ||
-            table.GetArrayLength() is < 1 or > 1024) throw new FormatException("Invalid kill XP rules");
-        var combo = new int[table.GetArrayLength()];
+#endif
+        if (pmc < 0 || bot < 0 || !Numeric.IsFinite(pmcHead) || !Numeric.IsFinite(botHead) || pmcHead < 0 || botHead < 0 ||
+            TableLength(table) is < 1 or > 1024) throw new FormatException("Invalid kill XP rules");
+        var combo = new int[TableLength(table)];
         for (int i = 0; i < combo.Length; i++)
         {
-            combo[i] = table[i].GetProperty("percent").GetInt32();
+            combo[i] = ComboValue(table, i);
             if (combo[i] < 0) throw new FormatException("Invalid XP combo percentage");
         }
         return new Rules(pmc, bot, pmcHead, botHead, combo);
     }
+
+#if SPT_MONO
+    private static int TableLength(JArray table) => table.Count;
+    private static int ComboValue(JArray table, int i) => (int)table[i]["percent"]!;
+#else
+    private static int TableLength(JsonElement table) => table.GetArrayLength();
+    private static int ComboValue(JsonElement table, int i) => table[i].GetProperty("percent").GetInt32();
+#endif
 
     internal static bool TryCalculate(in KillExperienceInput input, Rules rules, bool headshot,
         int raidKills, out Result result)
@@ -54,9 +76,9 @@ internal static class KillExperience
     }
 
     // 原生 GetKillingBonusPercent：下标 killed - 1，钳到数组首尾。
-    internal static int ComboPercent(int raidKills, ReadOnlySpan<int> percentages)
+    internal static int ComboPercent(int raidKills, int[] percentages)
     {
-        if (percentages.IsEmpty) throw new ArgumentException("Missing game combo table", nameof(percentages));
+        if (percentages.Length == 0) throw new ArgumentException("Missing game combo table", nameof(percentages));
         int index = raidKills <= 1 ? 0 : Math.Min(raidKills - 1, percentages.Length - 1);
         return percentages[index];
     }
@@ -69,7 +91,7 @@ internal static class KillExperience
     internal static Result Calculate(int baseExperience, float headshotBonusMultiplier, int comboPercent)
     {
         if (baseExperience < 0) throw new ArgumentOutOfRangeException(nameof(baseExperience));
-        if (!float.IsFinite(headshotBonusMultiplier) || headshotBonusMultiplier < 0)
+        if (!Numeric.IsFinite(headshotBonusMultiplier) || headshotBonusMultiplier < 0)
             throw new ArgumentOutOfRangeException(nameof(headshotBonusMultiplier));
         if (comboPercent < 0) throw new ArgumentOutOfRangeException(nameof(comboPercent));
         // 保持原生 mulss / divss / cvttss2si 的 float 运算顺序。

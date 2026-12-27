@@ -84,7 +84,7 @@ public sealed class Plugin : BasePlugin
             Logger.LogWarning($"无法定位插件目录: {ex.Message}");
         }
 
-        Logger.LogInfo($"{PluginName} {PluginVersion} :: target EFT 1.2.0.0 (IL2CPP) / BepInEx 6 / net10.0");
+        Logger.LogInfo($"{PluginName} {PluginVersion} :: target EFT 1.3.5.1 (IL2CPP) / BepInEx 6 / net10.0");
         Logger.LogInfo($"{PluginName} :: plugin dir = {PluginDirectory}");
 
         // 零补丁 —— 不构造 PatchManager（详见类注释）。
